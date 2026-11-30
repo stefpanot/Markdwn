@@ -513,7 +513,10 @@
     top: 0;
     left: 0;
     transform-origin: 0 0;
-    will-change: transform;
+    /* Pas de will-change ici : forcer une couche composites rasteriserait le
+       SVG une seule fois à l'échelle 1, et le scale() du zoom étirerait la
+       texture bitmap (texte flou). Sans will-change, le SVG est re-peint à
+       l'échelle courante : net à tout niveau de zoom. */
   }
   .doc :global(.mermaid svg) {
     max-width: none;
