@@ -85,13 +85,14 @@ jobs:
           - os: ubuntu-22.04
             target: x86_64-unknown-linux-gnu
             bundles: deb,rpm,appimage
-          - os: macos-latest
+          # Le target Rust détermine l'architecture livrée. Les deux cibles
+          # utilisent le runner Intel disponible : aarch64 est cross-compilé,
+          # sans dépendre de la file arm64 sujette aux ruptures de capacité.
+          - os: macos-15-intel
             target: aarch64-apple-darwin
             # « app » produit le .app.tar.gz requis par l'auto-update (dmg seul
             # ne suffit pas) ; dmg reste l'installateur téléchargeable.
             bundles: dmg,app
-          # macos-latest est arm64 : la cible Intel utilise le runner dédié,
-          # ce qui évite aussi de dépendre de la file arm64 pour deux jobs.
           - os: macos-15-intel
             target: x86_64-apple-darwin
             bundles: dmg,app
