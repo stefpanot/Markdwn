@@ -495,34 +495,54 @@
     max-width: 100%;
     border-radius: var(--r-md);
   }
-  /* Diagrammes Mermaid rendus en SVG : la navigation (ajuster / zoom / main)
-     vit dans .mnav (porteur transformé) — voir mermaidNav.ts. Le conteneur
-     recadre (overflow hidden) et sa hauteur est pilotée en JS ; la barre
-     d'outils apparaît au survol. Typographie de l'UI héritée par le SVG,
-     palette via les tokens du thème, fond transparent. */
+  /* Diagrammes Mermaid : viewport recadré, navigation deux axes dans .mnav.
+     La hauteur est bornée en JS ; le mode agrandi utilise toute la fenêtre. */
   .doc :global(.mermaid) {
     position: relative;
     margin: 0 0 26px;
     overflow: hidden;
+    border-radius: var(--r-md);
     font-family: var(--font-ui);
     font-size: 14.5px;
     outline: none;
+    overscroll-behavior: contain;
+  }
+  .doc :global(.mermaid:focus-visible) {
+    box-shadow: 0 0 0 2px var(--accent-line);
+  }
+  .doc :global(.mermaid.expanded) {
+    position: fixed;
+    inset: 20px;
+    z-index: 40;
+    margin: 0;
+    border: 1px solid var(--border-strong);
+    border-radius: var(--r-xl);
+    background: var(--surface-preview);
+    /* Le halo opaque masque le document sans ajouter un second élément au DOM. */
+    box-shadow: 0 0 0 100vmax var(--surface-preview);
   }
   .doc :global(.mermaid .mnav) {
     position: absolute;
     top: 0;
     left: 0;
     transform-origin: 0 0;
-    /* Pas de will-change ici : forcer une couche composites rasteriserait le
-       SVG une seule fois à l'échelle 1, et le scale() du zoom étirerait la
-       texture bitmap (texte flou). Sans will-change, le SVG est re-peint à
-       l'échelle courante : net à tout niveau de zoom. */
+    cursor: grab;
+    user-select: none;
+    touch-action: none;
+    /* Pas de will-change : le SVG est ainsi re-peint à l'échelle courante,
+       au lieu d'agrandir une texture bitmap devenue floue au zoom. */
+  }
+  .doc :global(.mermaid.dragging) {
+    user-select: none;
+  }
+  .doc :global(.mermaid .mnav.grabbing) {
+    cursor: grabbing;
   }
   .doc :global(.mermaid svg) {
     max-width: none;
     display: block;
   }
-  /* Barre d'outils : disquette flottante, visible au survol / au focus. */
+  /* Barre d'outils flottante, visible au survol / au focus / en agrandi. */
   .doc :global(.mermaid .mtoolbar) {
     position: absolute;
     top: 8px;
@@ -540,7 +560,8 @@
     z-index: 2;
   }
   .doc :global(.mermaid:hover .mtoolbar),
-  .doc :global(.mermaid:focus-within .mtoolbar) {
+  .doc :global(.mermaid:focus-within .mtoolbar),
+  .doc :global(.mermaid.expanded .mtoolbar) {
     opacity: 1;
   }
   .doc :global(.mtoolbar button) {
@@ -567,17 +588,6 @@
   .doc :global(.mtoolbar .mpct) {
     min-width: 46px;
     font-variant-numeric: tabular-nums;
-  }
-  /* Mode main : le curseur invite au glisser, le texte ne se sélectionne pas. */
-  .doc :global(.mermaid.pan) {
-    cursor: grab;
-    user-select: none;
-  }
-  .doc :global(.mermaid.pan .mnav) {
-    cursor: grab;
-  }
-  .doc :global(.mermaid .mnav.grabbing) {
-    cursor: grabbing;
   }
   /* Syntaxe invalide : message discret, source conservée dans un dépliant. */
   .doc :global(.mermaid-error) {

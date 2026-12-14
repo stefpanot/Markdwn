@@ -9,8 +9,9 @@
     entry: DirEntryInfo;
     depth: number;
     onOpen: (path: string) => void;
+    onFileMenu: (entry: DirEntryInfo, x: number, y: number) => void;
   }
-  let { entry, depth, onOpen }: Props = $props();
+  let { entry, depth, onOpen, onFileMenu }: Props = $props();
 
   let rowEl: HTMLButtonElement;
 
@@ -83,6 +84,11 @@
   class:active={isActive}
   style:padding-left="{8 + depth * 16}px"
   onclick={toggle}
+  oncontextmenu={(e) => {
+    if (entry.is_dir) return;
+    e.preventDefault();
+    onFileMenu(entry, e.clientX, e.clientY);
+  }}
   title={entry.path}
   bind:this={rowEl}
 >
@@ -100,7 +106,7 @@
 
 {#if entry.is_dir && expanded}
   {#each children as child (child.path)}
-    <Self entry={child} depth={depth + 1} {onOpen} />
+    <Self entry={child} depth={depth + 1} {onOpen} {onFileMenu} />
   {/each}
 {/if}
 

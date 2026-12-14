@@ -32,6 +32,7 @@
     loadConfig,
     openDevtools,
     readDocument,
+    relativeFilePath,
     renderMarkdown,
     replaceInDocument,
     resolveLink,
@@ -1020,6 +1021,47 @@
     ];
   });
 
+  /* ---------- chemins de fichiers : clic droit dans l'arborescence ---------- */
+  let fileMenu = $state<{ entry: DirEntryInfo; x: number; y: number } | null>(null);
+
+  function openFileMenu(entry: DirEntryInfo, x: number, y: number) {
+    ctxMenu = null;
+    fileMenu = { entry, x, y };
+  }
+
+  /** Colle à la sélection courante, comme un Ctrl+V : le clic dans l'arbre ne
+      déplace pas le curseur de l'éditeur. Le calcul relatif est fait en Rust,
+      sans accès disque, depuis le dossier du document actif. */
+  async function insertFilePath(target: string, relative: boolean) {
+    const from = app.active?.path;
+    if (app.mode === "read" || (relative && !from)) return;
+    try {
+      const text = relative && from ? await relativeFilePath(from, target) : target;
+      editor?.replaceSelection(text);
+      error = "";
+    } catch (e) {
+      error = String(e);
+    }
+  }
+
+  const fileMenuItems = $derived.by((): MenuItem[] => {
+    const m = fileMenu;
+    if (!m) return [];
+    const noEditor = app.mode === "read" || !editor;
+    return [
+      {
+        label: "Coller le chemin absolu",
+        disabled: noEditor,
+        run: () => void insertFilePath(m.entry.path, false),
+      },
+      {
+        label: "Coller le chemin relatif",
+        disabled: noEditor || !app.active?.path,
+        run: () => void insertFilePath(m.entry.path, true),
+      },
+    ];
+  });
+
   /* ---------- formatage ---------- */
   function format(kind: FormatKind) {
     switch (kind) {
@@ -1425,7 +1467,13 @@
     />
     <div class="body">
       {#if app.sidebarVisible}
-        <Sidebar onOpenFolder={openFolder} onOpenPath={openPath} onGoto={gotoLine} onRefresh={refreshNow} />
+        <Sidebar
+          onOpenFolder={openFolder}
+          onOpenPath={openPath}
+          onFileMenu={openFileMenu}
+          onGoto={gotoLine}
+          onRefresh={refreshNow}
+        />
       {/if}
       <EmptyState
         onOpenFolder={openFolder}
@@ -1476,7 +1524,13 @@
 
     <div class="body">
       {#if app.sidebarVisible}
-        <Sidebar onOpenFolder={openFolder} onOpenPath={openPath} onGoto={gotoLine} onRefresh={refreshNow} />
+        <Sidebar
+          onOpenFolder={openFolder}
+          onOpenPath={openPath}
+          onFileMenu={openFileMenu}
+          onGoto={gotoLine}
+          onRefresh={refreshNow}
+        />
       {/if}
       <div class="zen-column">
         <Editor bind:this={editor} />
@@ -1516,7 +1570,14 @@
         {#if app.sidebarVisible}
           <!-- Le plan vit dans le rail « Sur cette page » en Lecture : la
                sidebar n'affiche que l'arborescence, jamais les deux. -->
-          <Sidebar onOpenFolder={openFolder} onOpenPath={openPath} onGoto={gotoLine} onRefresh={refreshNow} withOutline={false} />
+          <Sidebar
+            onOpenFolder={openFolder}
+            onOpenPath={openPath}
+            onFileMenu={openFileMenu}
+            onGoto={gotoLine}
+            onRefresh={refreshNow}
+            withOutline={false}
+          />
         {/if}
         {#if app.tocCollapsed}
           <!-- Rail replié : pas de délimitation — le document reprend toute la
@@ -1576,7 +1637,13 @@
       {/if}
       <div class="body">
         {#if app.sidebarVisible}
-          <Sidebar onOpenFolder={openFolder} onOpenPath={openPath} onGoto={gotoLine} onRefresh={refreshNow} />
+          <Sidebar
+            onOpenFolder={openFolder}
+            onOpenPath={openPath}
+            onFileMenu={openFileMenu}
+            onGoto={gotoLine}
+            onRefresh={refreshNow}
+          />
         {/if}
         <!-- Zone commune éditeur+aperçu : c'est elle qui sert de référence de
              mesure au drag du splitter, barre de dossiers présente ou non. -->
@@ -1634,6 +1701,15 @@
 
   {#if ctxMenu}
     <ContextMenu x={ctxMenu.x} y={ctxMenu.y} items={ctxMenuItems} onClose={() => (ctxMenu = null)} />
+  {/if}
+
+  {#if fileMenu}
+    <ContextMenu
+      x={fileMenu.x}
+      y={fileMenu.y}
+      items={fileMenuItems}
+      onClose={() => (fileMenu = null)}
+    />
   {/if}
 
   {#if appMenu}

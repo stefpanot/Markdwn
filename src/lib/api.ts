@@ -103,6 +103,11 @@ export const resolveLink = (from: string, href: string) =>
 export const resolveAsset = (from: string, src: string) =>
   invoke<string | null>("resolve_asset", { from, src });
 
+/** Chemin de `target` relatif au dossier du document `from`, avec des `/`
+    utilisables en Markdown. Si une relativisation est impossible (lecteur
+    Windows différent), Rust renvoie le chemin absolu normalisé. */
+export const relativeFilePath = (from: string, target: string) =>
+  invoke<string>("relative_file_path", { from, target });
 
 /** Miroir de `search::SearchOptions` (serde camelCase). */
 export interface SearchOptions {

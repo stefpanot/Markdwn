@@ -3,10 +3,12 @@
   import TreeNode from "./TreeNode.svelte";
   import Outline from "./Outline.svelte";
   import { app } from "$lib/state.svelte";
+  import type { DirEntryInfo } from "$lib/api";
 
   interface Props {
     onOpenFolder: () => void;
     onOpenPath: (path: string) => void;
+    onFileMenu: (entry: DirEntryInfo, x: number, y: number) => void;
     onGoto: (line: number) => void;
     /** Rafraîchit l'arborescence depuis le disque (bouton + watcher). */
     onRefresh: () => void;
@@ -15,7 +17,14 @@
         La sidebar du mode Lecture passe donc withOutline à false. */
     withOutline?: boolean;
   }
-  let { onOpenFolder, onOpenPath, onGoto, onRefresh, withOutline = true }: Props = $props();
+  let {
+    onOpenFolder,
+    onOpenPath,
+    onFileMenu,
+    onGoto,
+    onRefresh,
+    withOutline = true,
+  }: Props = $props();
 
   let asideEl = $state<HTMLElement>();
 
@@ -105,7 +114,7 @@
       </button>
     {:else}
       {#each app.folderEntries as entry (entry.path)}
-        <TreeNode {entry} depth={0} onOpen={onOpenPath} />
+        <TreeNode {entry} depth={0} onOpen={onOpenPath} {onFileMenu} />
       {/each}
     {/if}
   </div>

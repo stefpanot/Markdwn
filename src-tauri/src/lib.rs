@@ -515,6 +515,55 @@ fn normalise(p: &Path) -> PathBuf {
     out
 }
 
+/// Chemin de `target` relatif au dossier du document `from`. Le calcul est
+/// lexical : il ne demande pas que la cible existe et ne touche pas au disque.
+/// Deux racines différentes (notamment deux lecteurs Windows) ne peuvent pas
+/// être reliées par des `..` : dans ce cas on conserve le chemin absolu.
+fn relative_file_path_inner(from: &str, target: &str) -> String {
+    use std::path::Component;
+
+    let target_path = normalise(Path::new(target));
+    let Some(parent) = Path::new(from).parent() else {
+        return target_path.to_string_lossy().into_owned();
+    };
+    let base = normalise(parent);
+    let base_parts: Vec<Component<'_>> = base.components().collect();
+    let target_parts: Vec<Component<'_>> = target_path.components().collect();
+
+    // Racine absolue/relative ou préfixe de lecteur différent : pas de chemin
+    // relatif portable possible.
+    if base.has_root() != target_path.has_root()
+        || base_parts.first().map(|c| c.as_os_str()) != target_parts.first().map(|c| c.as_os_str())
+    {
+        return target_path.to_string_lossy().into_owned();
+    }
+
+    let common = base_parts
+        .iter()
+        .zip(&target_parts)
+        .take_while(|(a, b)| a.as_os_str() == b.as_os_str())
+        .count();
+    let mut relative = PathBuf::new();
+    for component in &base_parts[common..] {
+        if matches!(component, Component::Normal(_)) {
+            relative.push("..");
+        }
+    }
+    for component in &target_parts[common..] {
+        relative.push(component.as_os_str());
+    }
+
+    // Les liens et chemins Markdown utilisent `/`, y compris sous Windows.
+    relative
+        .to_string_lossy()
+        .replace(std::path::MAIN_SEPARATOR, "/")
+}
+
+#[tauri::command]
+fn relative_file_path(from: String, target: String) -> String {
+    relative_file_path_inner(&from, &target)
+}
+
 /// Liste plate et ordonnée de tous les .md sous `path`, dans le MÊME ordre que
 /// l'arborescence affichée (dossiers d'abord, puis alphabétique). C'est ce qui
 /// permet « fichier suivant / précédent » sans surprise : l'ordre du clavier
@@ -619,6 +668,7 @@ pub fn run() {
             watch_folder,
             resolve_link,
             resolve_asset,
+            relative_file_path,
             load_config,
             save_config,
             app_version,
@@ -866,6 +916,37 @@ mod tests {
         );
 
         std::fs::remove_dir_all(&root).unwrap();
+    }
+
+    #[test]
+    fn builds_markdown_relative_paths_from_the_document_folder() {
+        let root = if cfg!(windows) { r"C:\notes" } else { "/notes" };
+        let from = Path::new(root).join("docs/guide.md");
+        let sibling = Path::new(root).join("docs/autre fichier.md");
+        let asset = Path::new(root).join("assets/logo.png");
+
+        assert_eq!(
+            relative_file_path_inner(&from.to_string_lossy(), &sibling.to_string_lossy()),
+            "autre fichier.md"
+        );
+        assert_eq!(
+            relative_file_path_inner(&from.to_string_lossy(), &asset.to_string_lossy()),
+            "../assets/logo.png"
+        );
+        // Le document lui-même est simplement désigné par son nom.
+        assert_eq!(
+            relative_file_path_inner(&from.to_string_lossy(), &from.to_string_lossy()),
+            "guide.md"
+        );
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn relative_path_keeps_a_target_on_another_windows_drive_absolute() {
+        assert_eq!(
+            relative_file_path_inner(r"C:\notes\guide.md", r"D:\assets\logo.png"),
+            r"D:\assets\logo.png"
+        );
     }
 
     #[test]
