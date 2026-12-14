@@ -90,7 +90,9 @@ jobs:
             # « app » produit le .app.tar.gz requis par l'auto-update (dmg seul
             # ne suffit pas) ; dmg reste l'installateur téléchargeable.
             bundles: dmg,app
-          - os: macos-latest
+          # macos-latest est arm64 : la cible Intel utilise le runner dédié,
+          # ce qui évite aussi de dépendre de la file arm64 pour deux jobs.
+          - os: macos-15-intel
             target: x86_64-apple-darwin
             bundles: dmg,app
     steps:
