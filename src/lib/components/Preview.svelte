@@ -505,7 +505,9 @@
     font-family: var(--font-ui);
     font-size: 14.5px;
     outline: none;
-    overscroll-behavior: contain;
+    /* Le diagramme n'est pas une zone de scroll du document : la roulette
+       doit toujours se transmettre à l'aperçu, même au-dessus du SVG. */
+    overscroll-behavior: auto;
   }
   .doc :global(.mermaid:focus-visible) {
     box-shadow: 0 0 0 2px var(--accent-line);
@@ -518,6 +520,9 @@
     border: 1px solid var(--border-strong);
     border-radius: var(--r-xl);
     background: var(--surface-preview);
+    /* En plein écran seulement, la roulette navigue dans le diagramme sans
+       faire défiler le document masqué derrière lui. */
+    overscroll-behavior: contain;
     /* Le halo opaque masque le document sans ajouter un second élément au DOM. */
     box-shadow: 0 0 0 100vmax var(--surface-preview);
   }
@@ -588,6 +593,18 @@
   .doc :global(.mtoolbar .mpct) {
     min-width: 46px;
     font-variant-numeric: tabular-nums;
+  }
+  .doc :global(.mtoolbar button.micon) {
+    width: 26px;
+    height: 24px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    padding: 4px;
+  }
+  .doc :global(.mtoolbar button.micon svg) {
+    width: 16px;
+    height: 16px;
   }
   /* Syntaxe invalide : message discret, source conservée dans un dépliant. */
   .doc :global(.mermaid-error) {

@@ -52,6 +52,76 @@ function cssVar(name: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim();
 }
 
+/** C4 possède une police par type de forme, sans héritage de fontFamily. */
+function c4Typography(): Record<string, string | number> {
+  const types = [
+    "person",
+    "external_person",
+    "system",
+    "external_system",
+    "system_db",
+    "external_system_db",
+    "system_queue",
+    "external_system_queue",
+    "container",
+    "external_container",
+    "container_db",
+    "external_container_db",
+    "container_queue",
+    "external_container_queue",
+    "component",
+    "external_component",
+    "component_db",
+    "external_component_db",
+    "component_queue",
+    "external_component_queue",
+    "boundary",
+    "message",
+  ];
+  const fontFamily = cssVar("--font-ui");
+  return Object.fromEntries(
+    types.flatMap((type) => [
+      [`${type}FontFamily`, fontFamily],
+      [`${type}FontSize`, type === "message" ? 13 : 14],
+      [`${type}FontWeight`, 400],
+    ]),
+  );
+}
+
+/** Les variables C4 couvrent les fonds, mais Mermaid conserve encore quelques
+    #444 / #FFF historiques pour les relations et les textes. On ne remplace
+    que ces couleurs PAR DÉFAUT : les UpdateRelStyle personnalisés survivent. */
+function polishC4Diagram(host: HTMLElement): void {
+  const svg = host.querySelector("svg");
+  if (svg?.getAttribute("aria-roledescription") !== "c4") return;
+  svg.style.color = "var(--syn-text)";
+  const isDefaultWhite = (value: string) =>
+    ["#fff", "#ffffff", "rgb(255,255,255)", "white"].includes(
+      value.replace(/\s/g, "").toLowerCase(),
+    );
+  for (const shape of svg.querySelectorAll<SVGElement>(".c4-shape")) {
+    if (!shape.style.color || isDefaultWhite(shape.style.color)) {
+      shape.style.setProperty("color", "var(--syn-strong)", "important");
+    }
+    // Le moteur C4 unifié répète color/fill:#FFFFFF !important dans chaque
+    // label interne. Il faut donc traiter aussi les descendants de la forme.
+    for (const el of shape.querySelectorAll<SVGElement>("[style]")) {
+      if (isDefaultWhite(el.style.color)) {
+        el.style.setProperty("color", "var(--syn-strong)", "important");
+      }
+      if (isDefaultWhite(el.style.fill)) {
+        el.style.setProperty("fill", "var(--syn-strong)", "important");
+      }
+    }
+  }
+  for (const el of svg.querySelectorAll<SVGElement>('[fill="#444444"], [fill="black"]')) {
+    el.setAttribute("fill", "currentColor");
+  }
+  for (const el of svg.querySelectorAll<SVGElement>('[stroke="#444444"]')) {
+    el.setAttribute("stroke", "var(--fg-3)");
+  }
+}
+
 /** (Ré)initialise mermaid pour le thème courant. L'app n'a que deux thèmes :
     on re-configure au changement plutôt que de payer une détection continue. */
 function applyTheme(mermaid: Mermaid, theme: Theme) {
@@ -97,6 +167,59 @@ function applyTheme(mermaid: Mermaid, theme: Theme) {
     },
     flowchart: { htmlLabels: true, useMaxWidth: false },
     sequence: { useMaxWidth: false, wrap: true },
+    c4: {
+      useMaxWidth: false,
+      ...c4Typography(),
+      // Des boîtes un peu plus respirantes : le texte long se replie moins et
+      // les nombreuses relations restent distinguables à 100 %.
+      width: 232,
+      c4ShapeMargin: 56,
+      c4ShapePadding: 24,
+      wrap: true,
+      wrapPadding: 12,
+      // Systèmes et personnes : accent discret. Conteneurs : neutre. Les
+      // composants et éléments externes s'effacent encore d'un cran.
+      person_bg_color: cssVar("--accent-soft"),
+      person_border_color: cssVar("--accent"),
+      system_bg_color: cssVar("--accent-soft"),
+      system_border_color: cssVar("--accent"),
+      system_db_bg_color: cssVar("--accent-soft"),
+      system_db_border_color: cssVar("--accent"),
+      system_queue_bg_color: cssVar("--accent-soft"),
+      system_queue_border_color: cssVar("--accent"),
+      container_bg_color: cssVar("--chip"),
+      container_border_color: cssVar("--accent-line"),
+      container_db_bg_color: cssVar("--chip"),
+      container_db_border_color: cssVar("--accent-line"),
+      container_queue_bg_color: cssVar("--chip"),
+      container_queue_border_color: cssVar("--accent-line"),
+      component_bg_color: cssVar("--surface-raised"),
+      component_border_color: cssVar("--fg-4"),
+      component_db_bg_color: cssVar("--surface-raised"),
+      component_db_border_color: cssVar("--fg-4"),
+      component_queue_bg_color: cssVar("--surface-raised"),
+      component_queue_border_color: cssVar("--fg-4"),
+      external_person_bg_color: cssVar("--surface-sunken"),
+      external_person_border_color: cssVar("--fg-4"),
+      external_system_bg_color: cssVar("--surface-sunken"),
+      external_system_border_color: cssVar("--fg-4"),
+      external_system_db_bg_color: cssVar("--surface-sunken"),
+      external_system_db_border_color: cssVar("--fg-4"),
+      external_system_queue_bg_color: cssVar("--surface-sunken"),
+      external_system_queue_border_color: cssVar("--fg-4"),
+      external_container_bg_color: cssVar("--surface-sunken"),
+      external_container_border_color: cssVar("--fg-4"),
+      external_container_db_bg_color: cssVar("--surface-sunken"),
+      external_container_db_border_color: cssVar("--fg-4"),
+      external_container_queue_bg_color: cssVar("--surface-sunken"),
+      external_container_queue_border_color: cssVar("--fg-4"),
+      external_component_bg_color: cssVar("--surface-sunken"),
+      external_component_border_color: cssVar("--fg-4"),
+      external_component_db_bg_color: cssVar("--surface-sunken"),
+      external_component_db_border_color: cssVar("--fg-4"),
+      external_component_queue_bg_color: cssVar("--surface-sunken"),
+      external_component_queue_border_color: cssVar("--fg-4"),
+    },
     // Gantt / pie / mindmap : valeurs de base suffisantes.
   });
 }
@@ -173,6 +296,7 @@ export async function renderMermaidBlocks(host: HTMLElement, theme: Theme): Prom
       div.className = "mermaid";
       div.dataset.theme = theme;
       div.innerHTML = result.svg;
+      polishC4Diagram(div);
       sources.set(div, source);
       pre.replaceWith(div);
       // Navigation (ajuster / zoom / main) : une panne ne doit jamais

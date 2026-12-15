@@ -155,6 +155,18 @@ export function enhanceMermaidDiagram(host: HTMLElement): void {
     apply();
   }
 
+  function updateExpandButton(): void {
+    const label = st.expanded ? "Quitter le plein écran (Échap)" : "Afficher en plein écran";
+    // Quatre coins, le vocabulaire plein écran standard déjà utilisé par Zen.
+    const d = st.expanded
+      ? "M2.6 6.4V2.8h3.6M13.4 6.4V2.8H9.8M13.4 9.6v3.6H9.8M2.6 9.6v3.6h3.6"
+      : "M6.2 2.8H2.8v3.4M9.8 2.8h3.4v3.4M9.8 13.2h3.4V9.8M6.2 13.2H2.8V9.8";
+    btnExpand.innerHTML = `<svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${d}"/></svg>`;
+    btnExpand.title = label;
+    btnExpand.setAttribute("aria-label", label);
+    btnExpand.setAttribute("aria-pressed", String(st.expanded));
+  }
+
   function toggleExpanded(): void {
     st.expanded = !st.expanded;
     st.fit = true;
@@ -165,10 +177,7 @@ export function enhanceMermaidDiagram(host: HTMLElement): void {
     // viennent de inset et non plus de la hauteur inline du document.
     host.classList.toggle("expanded", st.expanded);
     st.scale = fitScale();
-    btnExpand.textContent = st.expanded ? "Réduire" : "Agrandir";
-    btnExpand.title = st.expanded
-      ? "Revenir au document (Échap)"
-      : "Agrandir le diagramme dans la fenêtre";
+    updateExpandButton();
     apply();
     host.focus();
   }
@@ -205,7 +214,9 @@ export function enhanceMermaidDiagram(host: HTMLElement): void {
   });
   bar.append(pct);
   mkBtn("+", "Zoom avant", () => zoomBy(1.25));
-  const btnExpand = mkBtn("Agrandir", "Agrandir le diagramme dans la fenêtre", toggleExpanded);
+  const btnExpand = mkBtn("", "Afficher en plein écran", toggleExpanded);
+  btnExpand.classList.add("micon");
+  updateExpandButton();
   host.append(bar);
 
   // État initial : ajuster si (et seulement si) le diagramme déborde.
