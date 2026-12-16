@@ -138,6 +138,29 @@ export const replaceInDocument = (
   options: SearchOptions,
 ) => invoke<string>("replace_in_document", { source, query, replacement, options });
 
+export interface FolderContentMatch {
+  line: number;
+  col: number;
+  preview: string;
+}
+
+export interface FolderFileSearchResult {
+  path: string;
+  name: string;
+  is_name_match: boolean;
+  matches: FolderContentMatch[];
+}
+
+export interface FolderSearchResults {
+  files: FolderFileSearchResult[];
+  truncated: boolean;
+}
+
+/** Recherche dans le contenu et les chemins relatifs de tous les Markdown du
+    dossier ouvert. Le scan et les bornes de résultats sont gérés en Rust. */
+export const searchFolder = (root: string, query: string) =>
+  invoke<FolderSearchResults>("search_folder", { root, query });
+
 /** Fichier passé sur la ligne de commande au lancement (association Windows
  * « ouvrir avec »). `null` après le premier appel ou si rien n'a été passé. */
 export const consumeInitialFile = () => invoke<string | null>("consume_initial_file");

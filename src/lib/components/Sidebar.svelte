@@ -3,11 +3,16 @@
   import TreeNode from "./TreeNode.svelte";
   import Outline from "./Outline.svelte";
   import { app } from "$lib/state.svelte";
-  import type { DirEntryInfo } from "$lib/api";
+  import {
+    searchFolder,
+    type DirEntryInfo,
+    type FolderSearchResults,
+  } from "$lib/api";
 
   interface Props {
     onOpenFolder: () => void;
     onOpenPath: (path: string) => void;
+    onOpenResult: (path: string, line: number) => void;
     onFileMenu: (entry: DirEntryInfo, x: number, y: number) => void;
     onGoto: (line: number) => void;
     /** Rafraîchit l'arborescence depuis le disque (bouton + watcher). */
@@ -20,6 +25,7 @@
   let {
     onOpenFolder,
     onOpenPath,
+    onOpenResult,
     onFileMenu,
     onGoto,
     onRefresh,
@@ -31,6 +37,52 @@
   const folderName = $derived(
     app.folderPath ? app.folderPath.split(/[\\/]/).filter(Boolean).pop() : "",
   );
+
+  /* ----- recherche dans tous les Markdown du dossier ----- */
+  let query = $state("");
+  const trimmedQuery = $derived(query.trim());
+  let searching = $state(false);
+  let searchError = $state("");
+  let results = $state<FolderSearchResults>({ files: [], truncated: false });
+  let searchSeq = 0;
+  const matchCount = $derived(
+    results.files.reduce((total, file) => total + file.matches.length, 0),
+  );
+
+  $effect(() => {
+    const q = trimmedQuery;
+    const root = app.folderPath;
+    const seq = ++searchSeq;
+    if (!q || !root) {
+      results = { files: [], truncated: false };
+      searching = false;
+      searchError = "";
+      return;
+    }
+    searching = true;
+    searchError = "";
+    const handle = setTimeout(async () => {
+      try {
+        const found = await searchFolder(root, q);
+        if (seq === searchSeq) results = found;
+      } catch (e) {
+        if (seq === searchSeq) {
+          results = { files: [], truncated: false };
+          searchError = String(e);
+        }
+      } finally {
+        if (seq === searchSeq) searching = false;
+      }
+    }, 250);
+    return () => clearTimeout(handle);
+  });
+
+  function relativeResultPath(path: string): string {
+    if (path.startsWith(app.folderPath)) {
+      return path.slice(app.folderPath.length).replace(/^[\\/]+/, "");
+    }
+    return path;
+  }
 
   /* ----- redimensionnement de la barre (poignée sur le bord droit) ----- */
   const SIDEBAR_MIN = 180;
@@ -106,8 +158,68 @@
     </button>
   </div>
 
-  <div class="tree">
-    {#if app.folderEntries.length === 0}
+  <div class="folder-search">
+    <span class="search-icon"><Icon name="search" size={13} width={1.5} /></span>
+    <input
+      bind:value={query}
+      disabled={!app.folderPath}
+      placeholder="Rechercher dans le dossier…"
+      aria-label="Rechercher dans le contenu et les noms des fichiers Markdown"
+      onkeydown={(e) => {
+        if (e.key === "Escape") {
+          e.preventDefault();
+          e.stopPropagation();
+          query = "";
+        }
+      }}
+    />
+    {#if query}
+      <button class="clear-search" onclick={() => (query = "")} aria-label="Effacer la recherche">
+        <Icon name="close" size={11} width={1.4} />
+      </button>
+    {/if}
+  </div>
+
+  <div class="tree" class:search-results={!!trimmedQuery}>
+    {#if trimmedQuery}
+      {#if searching}
+        <div class="search-status" role="status">Recherche dans les fichiers…</div>
+      {:else if searchError}
+        <div class="search-status error" role="alert">{searchError}</div>
+      {:else if results.files.length === 0}
+        <div class="search-status">Aucun résultat pour « {trimmedQuery} »</div>
+      {:else}
+        <div class="search-summary" role="status">
+          {results.files.length} fichier{results.files.length > 1 ? "s" : ""}
+          {#if matchCount > 0}
+            · {matchCount} occurrence{matchCount > 1 ? "s" : ""}
+          {/if}
+        </div>
+        {#each results.files as file (file.path)}
+          <section class="result-file">
+            <button
+              class="result-name"
+              onclick={() => onOpenResult(file.path, file.matches[0]?.line ?? 1)}
+              title={file.path}
+            >
+              <Icon name="file" size={13} width={1.4} />
+              <span>{file.name}</span>
+              {#if file.is_name_match}<span class="name-match">Nom</span>{/if}
+            </button>
+            <div class="result-path" title={file.path}>{relativeResultPath(file.path)}</div>
+            {#each file.matches as match (`${file.path}:${match.line}:${match.col}`)}
+              <button class="result-match" onclick={() => onOpenResult(file.path, match.line)}>
+                <span class="result-line">{match.line}</span>
+                <span class="result-preview">{match.preview}</span>
+              </button>
+            {/each}
+          </section>
+        {/each}
+        {#if results.truncated}
+          <div class="search-status">Résultats limités — précise ta recherche.</div>
+        {/if}
+      {/if}
+    {:else if app.folderEntries.length === 0}
       <button class="empty" onclick={onOpenFolder}>
         <Icon name="folder" size={20} width={1.3} />
         <span>Ouvrir un dossier</span>
@@ -210,6 +322,149 @@
     width: 22px;
     height: 22px;
     border-radius: var(--r-sm);
+  }
+
+  .folder-search {
+    position: relative;
+    flex-shrink: 0;
+    margin: 0 8px 8px;
+  }
+  .folder-search input {
+    width: 100%;
+    height: 29px;
+    padding: 0 27px 0 29px;
+    border: 1px solid var(--border);
+    border-radius: var(--r-md);
+    outline: none;
+    background: var(--surface-sunken);
+    color: var(--fg-1);
+    font: inherit;
+    font-size: 12px;
+    user-select: text;
+  }
+  .folder-search input::placeholder {
+    color: var(--fg-4);
+  }
+  .folder-search input:focus {
+    border-color: var(--accent-line);
+    box-shadow: 0 0 0 2px var(--accent-soft);
+  }
+  .folder-search input:disabled {
+    opacity: 0.5;
+  }
+  .search-icon {
+    position: absolute;
+    left: 9px;
+    top: 8px;
+    display: flex;
+    color: var(--fg-3);
+    pointer-events: none;
+  }
+  .clear-search {
+    position: absolute;
+    right: 5px;
+    top: 4px;
+    width: 21px;
+    height: 21px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    border-radius: var(--r-sm);
+    color: var(--fg-3);
+  }
+  .clear-search:hover {
+    background: var(--hover);
+    color: var(--fg-1);
+  }
+  .search-summary,
+  .search-status {
+    padding: 7px 6px;
+    color: var(--fg-3);
+    font-size: 11.5px;
+    line-height: 1.45;
+  }
+  .search-summary {
+    color: var(--fg-2);
+    font-weight: 500;
+  }
+  .search-status.error {
+    color: var(--accent-2-fg);
+  }
+  .result-file {
+    padding: 4px 0 6px;
+    margin-bottom: 3px;
+    border-bottom: 1px solid var(--border);
+  }
+  .result-name {
+    width: 100%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    padding: 4px 5px;
+    border-radius: var(--r-sm);
+    color: var(--fg-1);
+    font-size: 12px;
+    font-weight: 600;
+    text-align: left;
+  }
+  .result-name:hover,
+  .result-match:hover {
+    background: var(--hover);
+  }
+  .result-name > span:not(.name-match) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .name-match {
+    flex-shrink: 0;
+    margin-left: auto;
+    padding: 1px 4px;
+    border-radius: var(--r-sm);
+    background: var(--accent-soft);
+    color: var(--accent-fg);
+    font-size: 9px;
+    font-weight: 600;
+    text-transform: uppercase;
+  }
+  .result-path {
+    padding: 0 7px 4px 24px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--fg-4);
+    font-size: 10.5px;
+    direction: rtl;
+    text-align: left;
+  }
+  .result-match {
+    width: 100%;
+    display: flex;
+    align-items: flex-start;
+    gap: 7px;
+    padding: 4px 6px 4px 9px;
+    border-radius: var(--r-sm);
+    color: var(--fg-2);
+    font-size: 11.5px;
+    line-height: 1.45;
+    text-align: left;
+  }
+  .result-line {
+    flex-shrink: 0;
+    min-width: 20px;
+    color: var(--accent-fg);
+    font-family: var(--font-mono);
+    font-size: 10px;
+    font-variant-numeric: tabular-nums;
+  }
+  .result-preview {
+    min-width: 0;
+    overflow: hidden;
+    display: -webkit-box;
+    -webkit-box-orient: vertical;
+    -webkit-line-clamp: 2;
+    line-clamp: 2;
   }
 
   .tree {

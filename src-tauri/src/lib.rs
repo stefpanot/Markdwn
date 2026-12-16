@@ -160,6 +160,116 @@ fn replace_in_document(
     search::replace_all(&source, &query, &replacement, options)
 }
 
+#[derive(Debug, Serialize)]
+pub struct FolderContentMatch {
+    line: usize,
+    col: usize,
+    preview: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct FolderFileSearchResult {
+    path: String,
+    name: String,
+    is_name_match: bool,
+    matches: Vec<FolderContentMatch>,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct FolderSearchResults {
+    files: Vec<FolderFileSearchResult>,
+    /// Vrai quand les garde-fous ont limité l'affichage des résultats.
+    truncated: bool,
+}
+
+const SEARCH_MAX_FILES: usize = 100;
+const SEARCH_MAX_MATCHES: usize = 300;
+const SEARCH_MAX_MATCHES_PER_FILE: usize = 20;
+
+fn search_preview(content: &str, line: usize) -> String {
+    let text = content.lines().nth(line.saturating_sub(1)).unwrap_or("").trim();
+    if text.chars().count() <= 180 {
+        return text.to_string();
+    }
+    let mut preview = text.chars().take(177).collect::<String>();
+    preview.push_str("...");
+    preview
+}
+
+/// Recherche insensible à la casse dans les noms/chemins ET dans le contenu
+/// de tous les Markdown de la racine. Les fichiers illisibles sont ignorés,
+/// comme dans l'arborescence ; les bornes évitent de figer la webview sur une
+/// requête très large (par exemple « le » dans plusieurs milliers de notes).
+fn search_folder_inner(root: &Path, query: &str) -> FolderSearchResults {
+    let query = query.trim();
+    let mut results = FolderSearchResults::default();
+    if query.is_empty() {
+        return results;
+    }
+    let folded_query = query.to_lowercase();
+    let options = search::SearchOptions {
+        case_sensitive: false,
+        whole_word: false,
+    };
+    let mut paths = Vec::new();
+    walk(root, 0, &mut paths);
+    let mut total_matches = 0;
+
+    for path in paths {
+        // `walk` partage avec l'arborescence une liste de chemins sérialisés ;
+        // on repasse en Path pour les comparaisons de composants.
+        let path = PathBuf::from(path);
+        if results.files.len() >= SEARCH_MAX_FILES {
+            results.truncated = true;
+            break;
+        }
+        let relative = path
+            .strip_prefix(root)
+            .map(|p| p.to_string_lossy().replace(std::path::MAIN_SEPARATOR, "/"))
+            .unwrap_or_else(|_| file_name_of(&path));
+        let is_name_match = relative.to_lowercase().contains(&folded_query);
+        let mut matches = Vec::new();
+        if let Ok(content) = std::fs::read_to_string(&path) {
+            let found = search::find_matches(&content, query, options);
+            for (i, m) in found.iter().enumerate() {
+                if i >= SEARCH_MAX_MATCHES_PER_FILE || total_matches >= SEARCH_MAX_MATCHES {
+                    results.truncated = true;
+                    break;
+                }
+                matches.push(FolderContentMatch {
+                    line: m.line,
+                    col: m.col,
+                    preview: search_preview(&content, m.line),
+                });
+                total_matches += 1;
+            }
+        }
+        if is_name_match || !matches.is_empty() {
+            results.files.push(FolderFileSearchResult {
+                name: file_name_of(&path),
+                path: path.to_string_lossy().into_owned(),
+                is_name_match,
+                matches,
+            });
+        }
+        if total_matches >= SEARCH_MAX_MATCHES {
+            results.truncated = true;
+            break;
+        }
+    }
+    results
+}
+
+#[tauri::command(async)]
+fn search_folder(
+    root: String,
+    query: String,
+    state: tauri::State<'_, AllowedPaths>,
+) -> Result<FolderSearchResults, String> {
+    let base = ensure_allowed(&state, &root)?;
+    Ok(search_folder_inner(&base, &query))
+}
+
 /// Premier fichier Markdown trouvé dans une liste d'arguments (ligne de
 /// commande Windows, y compris celle construite par l'association « ouvrir
 /// avec »). Filtre les flags et tout ce qui n'est pas un fichier existant.
@@ -662,6 +772,7 @@ pub fn run() {
             allow_path,
             find_in_document,
             replace_in_document,
+            search_folder,
             consume_initial_file,
             list_dir,
             list_markdown_tree,
@@ -947,6 +1058,36 @@ mod tests {
             relative_file_path_inner(r"C:\notes\guide.md", r"D:\assets\logo.png"),
             r"D:\assets\logo.png"
         );
+    }
+
+    #[test]
+    fn folder_search_finds_relative_paths_and_file_contents() {
+        let root = std::env::temp_dir().join(format!("mde-folder-search-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(root.join("docs")).unwrap();
+        std::fs::write(root.join("docs/guide.md"), "Introduction\nPostgreSQL et signatures\n").unwrap();
+        std::fs::write(root.join("docs/autre.md"), "Aucun rapport\n").unwrap();
+        std::fs::write(root.join("PostgreSQL.md"), "Contenu sans le terme recherché\n").unwrap();
+        std::fs::write(root.join("notes.txt"), "PostgreSQL\n").unwrap();
+
+        let results = search_folder_inner(&root, "postgresql");
+        assert_eq!(results.files.len(), 2);
+        let guide = results.files.iter().find(|f| f.name == "guide.md").unwrap();
+        assert_eq!(guide.matches.len(), 1);
+        assert_eq!(guide.matches[0].line, 2);
+        assert!(guide.matches[0].preview.contains("signatures"));
+        let named = results.files.iter().find(|f| f.name == "PostgreSQL.md").unwrap();
+        assert!(named.is_name_match);
+        assert!(named.matches.is_empty());
+        // Les extensions non Markdown restent hors de la recherche.
+        assert!(!results.files.iter().any(|f| f.name == "notes.txt"));
+
+        // Le chemin relatif est également pris en compte, pas seulement le nom.
+        let by_directory = search_folder_inner(&root, "docs");
+        assert_eq!(by_directory.files.len(), 2);
+        assert!(by_directory.files.iter().all(|f| f.is_name_match));
+
+        std::fs::remove_dir_all(&root).unwrap();
     }
 
     #[test]

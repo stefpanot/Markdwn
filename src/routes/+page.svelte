@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tick } from "svelte";
   import { open as openDialog, save as saveDialog, ask } from "@tauri-apps/plugin-dialog";
   // `openPath` est déjà le nom de notre ouverture de document dans l'app ;
   // celui-ci délègue au système, d'où l'alias.
@@ -267,6 +268,16 @@
     } catch (e) {
       if (seq === openSeq) error = String(e);
     }
+  }
+
+  /** Ouvre un résultat de recherche globale à sa ligne. En Lecture, on force
+      d'abord le rendu du nouveau document pour que le défilement ait une cible. */
+  async function openSearchResult(path: string, line: number) {
+    await openPath(path);
+    if (app.active?.path !== path) return;
+    if (app.mode === "read") await renderNow(app.active.content);
+    await tick();
+    gotoLine(line);
   }
 
   async function openFile() {
@@ -1010,54 +1021,80 @@
   const menuItems = $derived.by((): MenuItem[] => {
     if (!menu) return [];
     const i = menu.index;
-    return [
-      { label: "Fermer", run: () => closeTabs("one", i) },
+    const doc = app.docs[i];
+    const items: MenuItem[] = [];
+    if (doc?.path) {
+      items.push(
+        {
+          label: "Copier le chemin absolu",
+          run: () => void copyFilePath(doc.path, false),
+        },
+        {
+          label: "Copier le chemin relatif",
+          disabled: !app.active?.path,
+          run: () => void copyFilePath(doc.path, true),
+        },
+      );
+    }
+    items.push(
+      { label: "Fermer", separatorBefore: items.length > 0, run: () => closeTabs("one", i) },
       {
         label: "Fermer les autres",
         disabled: app.docs.length < 2,
         run: () => closeTabs("others", i),
       },
       { label: "Fermer tout", separatorBefore: true, run: () => closeTabs("all", i) },
-    ];
+    );
+    return items;
   });
 
-  /* ---------- chemins de fichiers : clic droit dans l'arborescence ---------- */
-  let fileMenu = $state<{ entry: DirEntryInfo; x: number; y: number } | null>(null);
+  /* ---------- chemins de fichiers : arborescence, onglet et fil d'Ariane ---------- */
+  let fileMenu = $state<{ path: string; x: number; y: number } | null>(null);
 
-  function openFileMenu(entry: DirEntryInfo, x: number, y: number) {
+  function openPathMenu(path: string, x: number, y: number) {
     ctxMenu = null;
-    fileMenu = { entry, x, y };
+    fileMenu = { path, x, y };
   }
 
-  /** Colle à la sélection courante, comme un Ctrl+V : le clic dans l'arbre ne
-      déplace pas le curseur de l'éditeur. Le calcul relatif est fait en Rust,
-      sans accès disque, depuis le dossier du document actif. */
-  async function insertFilePath(target: string, relative: boolean) {
+  function openFileMenu(entry: DirEntryInfo, x: number, y: number) {
+    openPathMenu(entry.path, x, y);
+  }
+
+  /** Copie dans le presse-papiers, quel que soit le mode d'affichage. Le
+      chemin relatif est calculé en Rust depuis le dossier du document actif,
+      pour pouvoir être collé directement dans un lien Markdown. */
+  async function copyFilePath(target: string, relative: boolean) {
     const from = app.active?.path;
-    if (app.mode === "read" || (relative && !from)) return;
+    if (relative && !from) {
+      error = "Enregistre le document actif pour calculer un chemin relatif.";
+      return;
+    }
     try {
       const text = relative && from ? await relativeFilePath(from, target) : target;
-      editor?.replaceSelection(text);
+      await navigator.clipboard.writeText(text);
       error = "";
     } catch (e) {
-      error = String(e);
+      error = `Copie du chemin impossible : ${String(e)}`;
     }
+  }
+
+  function copyActiveFilePath(relative = false) {
+    const path = app.active?.path;
+    if (path) void copyFilePath(path, relative);
   }
 
   const fileMenuItems = $derived.by((): MenuItem[] => {
     const m = fileMenu;
     if (!m) return [];
-    const noEditor = app.mode === "read" || !editor;
     return [
       {
-        label: "Coller le chemin absolu",
-        disabled: noEditor,
-        run: () => void insertFilePath(m.entry.path, false),
+        label: "Copier le chemin absolu",
+        run: () => void copyFilePath(m.path, false),
       },
       {
-        label: "Coller le chemin relatif",
-        disabled: noEditor || !app.active?.path,
-        run: () => void insertFilePath(m.entry.path, true),
+        label: "Copier le chemin relatif",
+        disabled: !app.active?.path,
+        run: () => void copyFilePath(m.path, true),
       },
     ];
   });
@@ -1470,6 +1507,7 @@
         <Sidebar
           onOpenFolder={openFolder}
           onOpenPath={openPath}
+          onOpenResult={openSearchResult}
           onFileMenu={openFileMenu}
           onGoto={gotoLine}
           onRefresh={refreshNow}
@@ -1527,6 +1565,7 @@
         <Sidebar
           onOpenFolder={openFolder}
           onOpenPath={openPath}
+          onOpenResult={openSearchResult}
           onFileMenu={openFileMenu}
           onGoto={gotoLine}
           onRefresh={refreshNow}
@@ -1573,6 +1612,7 @@
           <Sidebar
             onOpenFolder={openFolder}
             onOpenPath={openPath}
+            onOpenResult={openSearchResult}
             onFileMenu={openFileMenu}
             onGoto={gotoLine}
             onRefresh={refreshNow}
@@ -1640,6 +1680,7 @@
           <Sidebar
             onOpenFolder={openFolder}
             onOpenPath={openPath}
+            onOpenResult={openSearchResult}
             onFileMenu={openFileMenu}
             onGoto={gotoLine}
             onRefresh={refreshNow}
@@ -1654,9 +1695,20 @@
                  fichier dans l'arborescence (ou charge son dossier parent). -->
             <div class="crumbs">
               <Icon name="file" size={12} width={1.4} />
-              <span class="crumb-path" title={app.active?.path || app.active?.name}>
+              <button
+                class="crumb-path"
+                disabled={!app.active?.path}
+                onclick={() => copyActiveFilePath()}
+                oncontextmenu={(e) => {
+                  const path = app.active?.path;
+                  if (!path) return;
+                  e.preventDefault();
+                  openPathMenu(path, e.clientX, e.clientY);
+                }}
+                title="Copier le chemin absolu — clic droit pour le chemin relatif"
+              >
                 {app.active?.path || app.active?.name}
-              </span>
+              </button>
               {#if app.active?.path}
                 <button
                   class="icon-btn small"
@@ -1879,6 +1931,12 @@
     direction: rtl;
     text-align: left;
     font-family: var(--font-mono, monospace);
+  }
+  .crumb-path:hover:not(:disabled) {
+    color: var(--fg-1);
+  }
+  .crumb-path:disabled {
+    cursor: default;
   }
   .crumbs .icon-btn.small {
     width: 22px;
